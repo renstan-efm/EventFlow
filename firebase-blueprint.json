@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "Event": {
+      "title": "Event",
+      "description": "Details of an event managed by the platform.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The name of the event." },
+        "date": { "type": "string", "format": "date-time", "description": "When the event takes place." },
+        "location": { "type": "string", "description": "Where the event takes place." },
+        "organizerId": { "type": "string", "description": "UID of the organizer." },
+        "capacity": { "type": "integer", "description": "Maximum number of attendees." },
+        "registrationCount": { "type": "integer", "description": "Current number of registered attendees." },
+        "checkinCount": { "type": "integer", "description": "Current number of checked-in attendees." }
+      },
+      "required": ["name", "date", "organizerId"]
+    },
+    "Attendee": {
+      "title": "Attendee",
+      "description": "Profile of an event attendee.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "First name." },
+        "surname": { "type": "string", "description": "Last name." },
+        "mobile": { "type": "string", "description": "Mobile number for PIN verification." },
+        "churchAffiliate": { "type": "string", "description": "Church affiliation." },
+        "leadershipCapacity": { "type": "string", "description": "Leadership role/capacity." },
+        "pin": { "type": "string", "description": "The PIN sent via SMS for registration." },
+        "isVerified": { "type": "boolean", "description": "Whether the mobile number is verified." }
+      },
+      "required": ["name", "surname", "mobile"]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Linking an attendee to an event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "description": "ID of the event." },
+        "attendeeId": { "type": "string", "description": "ID of the attendee." },
+        "status": { "type": "string", "enum": ["registered", "checked-in"], "description": "Current status." },
+        "registeredAt": { "type": "string", "format": "date-time" },
+        "checkedInAt": { "type": "string", "format": "date-time" },
+        "qrCode": { "type": "string", "description": "QR code data (usually eventId:attendeeId)." }
+      },
+      "required": ["eventId", "attendeeId", "status"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "Staff members assigned to an event.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["organizer", "staff"] },
+        "assignedEvents": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/events/{eventId}": { "schema": "Event", "description": "Collection of events." },
+    "/attendees/{attendeeId}": { "schema": "Attendee", "description": "Collection of attendee profiles." },
+    "/events/{eventId}/registrations/{registrationId}": { "schema": "Registration", "description": "Registrations for a specific event." },
+    "/users/{userId}": { "schema": "Staff", "description": "User roles and assignments." }
+  }
+}

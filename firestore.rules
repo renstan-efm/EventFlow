@@ -1,0 +1,86 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: events
+    // Fields: name (string), date (timestamp), location (string), organizerId (string), capacity (number), registrationCount (number), checkinCount (number)
+    //
+    // Collection: attendees
+    // Fields: name (string), surname (string), mobile (string), churchAffiliate (string), leadershipCapacity (string), pin (string), isVerified (bool)
+    //
+    // Collection: events/{eventId}/registrations
+    // Fields: eventId (string), attendeeId (string), status (string), registeredAt (timestamp), checkedInAt (timestamp), qrCode (string)
+    //
+    // Collection: users
+    // Fields: email (string), role (string), assignedEvents (list)
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'organizer' ||
+         (request.auth.token.email == "renstan@eternalflame.org.za" && request.auth.token.email_verified == true));
+    }
+
+    function isStaff() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['organizer', 'staff']);
+    }
+
+    function isValidEvent(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.organizerId is string &&
+             data.capacity is number && data.capacity >= 0;
+    }
+
+    function isValidAttendee(data) {
+      return data.name is string && data.name.size() > 0 &&
+             data.surname is string && data.surname.size() > 0 &&
+             data.mobile is string && data.mobile.size() >= 10;
+    }
+
+    function isValidRegistration(data) {
+      return data.eventId is string &&
+             data.attendeeId is string &&
+             data.status in ['registered', 'checked-in'];
+    }
+
+    // Rules
+    match /events/{eventId} {
+      allow read: if true; // Publicly viewable events
+      allow create: if isAdmin() && isValidEvent(request.resource.data);
+      allow update: if (isAdmin() || isStaff()) && isValidEvent(request.resource.data);
+      allow delete: if isAdmin();
+
+      match /registrations/{regId} {
+        allow read: if isStaff() || (isAuthenticated() && request.auth.uid == resource.data.attendeeId);
+        allow create: if true; // Allow registration (validated via PIN server-side or client-side)
+        allow update: if isStaff() && isValidRegistration(request.resource.data);
+      }
+    }
+
+    match /attendees/{attendeeId} {
+      allow read: if isStaff() || isOwner(attendeeId);
+      allow create: if true; // Allow creation during registration
+      allow update: if isOwner(attendeeId) || isStaff();
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isAdmin();
+    }
+  }
+}

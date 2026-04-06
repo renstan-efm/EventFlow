@@ -1,0 +1,7 @@
+{
+  "name": "EventFlow",
+  "description": "A comprehensive event registration, confirmation, and real-time check-in system.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
