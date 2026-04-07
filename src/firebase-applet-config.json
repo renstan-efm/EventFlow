@@ -1,9 +1,8 @@
 {
-  "apiKey": "YOUR_API_KEY",
-  "authDomain": "YOUR_AUTH_DOMAIN",
-  "projectId": "YOUR_PROJECT_ID",
-  "storageBucket": "YOUR_STORAGE_BUCKET",
-  "messagingSenderId": "YOUR_MESSAGING_SENDER_ID",
-  "appId": "YOUR_APP_ID",
-  "measurementId": "YOUR_MEASUREMENT_ID"
+  "apiKey": "AIzaSyDvwrCSVfUAsw3D7likFxzvPFM0t4LzdVk",
+  "authDomain": "eventflow-8bad3.firebaseapp.com",
+  "projectId": "eventflow-8bad3",
+  "storageBucket": "eventflow-8bad3.firebasestorage.app",
+  "messagingSenderId": "32289313584​3",
+  "appId": "1:32289313584​3:web:7718b4a8684604f3852ad6"
 }
