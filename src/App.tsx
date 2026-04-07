@@ -13,15 +13,16 @@ import {
   signOut, 
   User 
 } from 'firebase/auth';
-import { 
-  collection, 
-  addDoc, 
-  getDocs, 
-  query, 
-  where, 
-  doc, 
-  getDoc, 
-  updateDoc, 
+import {
+  collection,
+  addDoc,
+  getDocs,
+  query,
+  where,
+  doc,
+  getDoc,
+  updateDoc,
+  deleteDoc,
   onSnapshot,
   serverTimestamp,
   increment,
@@ -139,13 +140,19 @@ const LandingPage = () => {
           The all-in-one platform for church events, conferences, and gatherings. Manage multiple events, scan QR codes, and track attendance in real-time.
         </p>
         <div className="flex flex-col sm:flex-row gap-4 justify-center pt-4">
-          <Link 
-            to="/register" 
+          <Link
+            to="/register"
             className="px-8 py-4 bg-indigo-600 text-white rounded-xl font-semibold text-lg hover:bg-indigo-700 transition-all shadow-lg hover:shadow-indigo-200 flex items-center justify-center gap-2"
           >
             Register for an Event <ArrowRight className="w-5 h-5" />
           </Link>
-          <button 
+          <Link
+            to="/attendee-login"
+            className="px-8 py-4 bg-white text-indigo-600 border-2 border-indigo-600 rounded-xl font-semibold text-lg hover:bg-indigo-50 transition-all shadow-sm flex items-center justify-center gap-2"
+          >
+            Retrieve My Ticket <QrCode className="w-5 h-5" />
+          </Link>
+          <button
             onClick={() => signInWithPopup(auth, googleProvider)}
             className="px-8 py-4 bg-white text-gray-900 border border-gray-200 rounded-xl font-semibold text-lg hover:bg-gray-50 transition-all shadow-sm flex items-center justify-center gap-2"
           >
@@ -166,6 +173,7 @@ const RegistrationForm = () => {
   const [formData, setFormData] = useState({
     name: '',
     surname: '',
+    email: '',
     churchAffiliate: '',
     leadershipCapacity: ''
   });
@@ -222,8 +230,12 @@ const RegistrationForm = () => {
     try {
       // 1. Create Attendee
       const attendeeRef = await addDoc(collection(db, 'attendees'), {
-        ...formData,
+        name: formData.name,
+        surname: formData.surname,
+        email: formData.email,
         mobile,
+        churchAffiliate: formData.churchAffiliate,
+        leadershipCapacity: formData.leadershipCapacity,
         isVerified: true,
         registeredAt: serverTimestamp()
       });
@@ -326,28 +338,38 @@ const RegistrationForm = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
-                  <input 
+                  <input
                     required
-                    value={formData.name} 
+                    value={formData.name}
                     onChange={(e) => setFormData({...formData, name: e.target.value})}
                     className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Surname</label>
-                  <input 
+                  <input
                     required
-                    value={formData.surname} 
+                    value={formData.surname}
                     onChange={(e) => setFormData({...formData, surname: e.target.value})}
                     className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Church Affiliate</label>
-                <input 
+                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <input
                   required
-                  value={formData.churchAffiliate} 
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({...formData, email: e.target.value})}
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Church Affiliate</label>
+                <input
+                  required
+                  value={formData.churchAffiliate}
                   onChange={(e) => setFormData({...formData, churchAffiliate: e.target.value})}
                   className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
                 />
@@ -391,6 +413,410 @@ const RegistrationForm = () => {
             </div>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
+
+const AttendeeLogin = () => {
+  const [step, setStep] = useState(1); // 1: Identity, 2: PIN, 3: Redirect
+  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [surname, setSurname] = useState('');
+  const [pin, setPin] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [attendeeId, setAttendeeId] = useState<string | null>(null);
+  const navigate = useNavigate();
+
+  const handleVerifyIdentity = async () => {
+    if (!name || !surname || (!mobile && !email)) {
+      return setError('Please enter name, surname, and mobile or email');
+    }
+    setLoading(true);
+    try {
+      // Query attendees collection for matching record
+      let q;
+      if (email) {
+        q = query(collection(db, 'attendees'), where('email', '==', email), where('name', '==', name), where('surname', '==', surname));
+      } else {
+        q = query(collection(db, 'attendees'), where('mobile', '==', mobile), where('name', '==', name), where('surname', '==', surname));
+      }
+
+      const snapshot = await getDocs(q);
+      if (snapshot.empty) {
+        setError('No registration found with these details');
+        setLoading(false);
+        return;
+      }
+
+      const foundAttendee = snapshot.docs[0];
+      const attendeeDocId = foundAttendee.id;
+      setAttendeeId(attendeeDocId);
+
+      // Generate a 4-digit PIN
+      const generatedPin = Math.floor(1000 + Math.random() * 9000).toString();
+      const pinExpiry = Date.now() + 15 * 60 * 1000; // 15 minutes from now
+
+      // Store PIN in Firestore
+      await updateDoc(doc(db, 'attendees', attendeeDocId), {
+        loginPin: generatedPin,
+        pinExpiry: pinExpiry
+      });
+
+      // Display PIN on screen (mocked - in production, send via SMS/email)
+      alert(`Your verification PIN is: ${generatedPin}\n(This PIN is valid for 15 minutes)`);
+      setStep(2);
+      setError('');
+    } catch (err) {
+      setError('Failed to verify identity');
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyPin = async () => {
+    if (!pin || !attendeeId) return setError('Invalid request');
+    setLoading(true);
+    try {
+      const res = await fetch('/api/verify-attendee-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ attendeeId, pin })
+      });
+      const data = await res.json();
+      if (data.success) {
+        // Store attendee session
+        sessionStorage.setItem('attendeeId', attendeeId);
+        navigate('/attendee-portal');
+      } else {
+        setError(data.message || 'Invalid PIN');
+      }
+    } catch (err) {
+      setError('Verification failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="max-w-md mx-auto mt-12 px-4">
+      <div className="bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden">
+        <div className="bg-indigo-600 px-6 py-8 text-center text-white">
+          <QrCode className="w-12 h-12 mx-auto mb-4 opacity-80" />
+          <h2 className="text-2xl font-bold">Retrieve Your Ticket</h2>
+          <p className="text-indigo-100 mt-2">Verify your identity to download your QR code</p>
+        </div>
+
+        <div className="p-8">
+          {error && <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-lg text-sm font-medium">{error}</div>}
+
+          {step === 1 && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">First Name</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your first name"
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Surname</label>
+                <input
+                  type="text"
+                  value={surname}
+                  onChange={(e) => setSurname(e.target.value)}
+                  placeholder="Enter your surname"
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
+                />
+              </div>
+              <div className="relative">
+                <p className="text-xs text-gray-400 text-center mb-3">Enter either mobile or email</p>
+                <input
+                  type="tel"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  placeholder="Mobile number (e.g. +27 12 345 6789)"
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none mb-2"
+                />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Or email address"
+                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none"
+                />
+              </div>
+              <button
+                onClick={handleVerifyIdentity}
+                disabled={loading}
+                className="w-full py-3 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {loading ? 'Verifying...' : 'Continue'}
+              </button>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Enter 4-digit PIN</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="0000"
+                  className="w-full px-4 py-3 text-center text-2xl tracking-[1em] rounded-xl border border-gray-200 outline-none"
+                />
+              </div>
+              <button
+                onClick={handleVerifyPin}
+                disabled={loading}
+                className="w-full py-3 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {loading ? 'Verifying...' : 'Verify PIN'}
+              </button>
+              <button onClick={() => setStep(1)} className="w-full text-sm text-gray-500 hover:text-indigo-600">
+                Back
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AttendeePortal = () => {
+  const [attendee, setAttendee] = useState<any>(null);
+  const [registrations, setRegistrations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editData, setEditData] = useState<any>({});
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const attendeeId = sessionStorage.getItem('attendeeId');
+    if (!attendeeId) {
+      navigate('/attendee-login');
+      return;
+    }
+
+    const loadAttendeeData = async () => {
+      try {
+        // Fetch attendee details
+        const attendeeDoc = await getDoc(doc(db, 'attendees', attendeeId));
+        if (attendeeDoc.exists()) {
+          setAttendee({ id: attendeeId, ...attendeeDoc.data() });
+          setEditData(attendeeDoc.data());
+        }
+
+        // Fetch all events and their registrations for this attendee
+        const eventsSnapshot = await getDocs(collection(db, 'events'));
+        const allRegs: any[] = [];
+
+        for (const eventDoc of eventsSnapshot.docs) {
+          const regsSnapshot = await getDocs(
+            query(collection(db, `events/${eventDoc.id}/registrations`), where('attendeeId', '==', attendeeId))
+          );
+          regsSnapshot.forEach((regDoc) => {
+            allRegs.push({
+              id: regDoc.id,
+              eventId: eventDoc.id,
+              eventName: eventDoc.data().name,
+              eventDate: eventDoc.data().date,
+              ...regDoc.data()
+            });
+          });
+        }
+        setRegistrations(allRegs);
+      } catch (err) {
+        console.error('Error loading attendee data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadAttendeeData();
+  }, [navigate]);
+
+  const handleLogout = () => {
+    sessionStorage.removeItem('attendeeId');
+    navigate('/');
+  };
+
+  const handleUpdateDetails = async (attendeeId: string) => {
+    try {
+      await updateDoc(doc(db, 'attendees', attendeeId), editData);
+      setEditingId(null);
+      setAttendee({ ...attendee, ...editData });
+    } catch (err) {
+      console.error('Error updating details:', err);
+    }
+  };
+
+  const handleDeregister = async (registrationId: string, eventId: string) => {
+    if (!confirm('Are you sure you want to deregister from this event?')) return;
+    try {
+      await deleteDoc(doc(db, `events/${eventId}/registrations`, registrationId));
+      await updateDoc(doc(db, 'events', eventId), {
+        registrationCount: increment(-1)
+      });
+      setRegistrations(registrations.filter(r => r.id !== registrationId));
+    } catch (err) {
+      console.error('Error deregistering:', err);
+    }
+  };
+
+  if (loading) return <div className="p-12 text-center">Loading...</div>;
+  if (!attendee) return <div className="p-12 text-center">Attendee not found</div>;
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="flex justify-between items-center mb-8">
+        <div>
+          <h1 className="text-3xl font-bold text-gray-900">My Tickets</h1>
+          <p className="text-gray-500 mt-1">Welcome, {attendee.name} {attendee.surname}</p>
+        </div>
+        <button
+          onClick={handleLogout}
+          className="px-4 py-2 text-red-600 font-semibold hover:bg-red-50 rounded-lg transition-all"
+        >
+          Logout
+        </button>
+      </div>
+
+      {/* Attendee Details Card */}
+      <div className="bg-white rounded-2xl border border-gray-100 p-6 mb-8">
+        <div className="flex justify-between items-start">
+          <div>
+            <h2 className="text-xl font-bold mb-4">Your Details</h2>
+            {editingId === 'details' ? (
+              <div className="space-y-3">
+                <input
+                  value={editData.name}
+                  onChange={(e) => setEditData({ ...editData, name: e.target.value })}
+                  placeholder="First Name"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <input
+                  value={editData.surname}
+                  onChange={(e) => setEditData({ ...editData, surname: e.target.value })}
+                  placeholder="Surname"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <input
+                  type="email"
+                  value={editData.email}
+                  onChange={(e) => setEditData({ ...editData, email: e.target.value })}
+                  placeholder="Email"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <input
+                  value={editData.mobile}
+                  onChange={(e) => setEditData({ ...editData, mobile: e.target.value })}
+                  placeholder="Mobile"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <input
+                  value={editData.churchAffiliate}
+                  onChange={(e) => setEditData({ ...editData, churchAffiliate: e.target.value })}
+                  placeholder="Church"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <input
+                  value={editData.leadershipCapacity}
+                  onChange={(e) => setEditData({ ...editData, leadershipCapacity: e.target.value })}
+                  placeholder="Leadership Capacity"
+                  className="w-full px-3 py-2 border rounded-lg text-sm"
+                />
+                <div className="flex gap-2 pt-2">
+                  <button
+                    onClick={() => handleUpdateDetails(attendee.id)}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700"
+                  >
+                    Save
+                  </button>
+                  <button
+                    onClick={() => setEditingId(null)}
+                    className="px-4 py-2 border border-gray-200 rounded-lg text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2 text-sm">
+                <p><span className="font-medium">Name:</span> {attendee.name} {attendee.surname}</p>
+                <p><span className="font-medium">Email:</span> {attendee.email}</p>
+                <p><span className="font-medium">Mobile:</span> {attendee.mobile}</p>
+                <p><span className="font-medium">Church:</span> {attendee.churchAffiliate}</p>
+                <p><span className="font-medium">Role:</span> {attendee.leadershipCapacity}</p>
+                <button
+                  onClick={() => setEditingId('details')}
+                  className="mt-4 text-indigo-600 text-sm font-semibold hover:underline"
+                >
+                  Edit Details
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Registered Events */}
+      <div className="space-y-4">
+        <h2 className="text-xl font-bold">Registered Events</h2>
+        {registrations.length === 0 ? (
+          <div className="bg-gray-50 rounded-2xl p-8 text-center text-gray-500">
+            No registered events
+          </div>
+        ) : (
+          registrations.map((reg) => (
+            <div key={reg.id} className="bg-white rounded-2xl border border-gray-100 p-6">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">{reg.eventName}</h3>
+                  <p className="text-sm text-gray-500">{format(new Date(reg.eventDate), 'PPP p')}</p>
+                  <p className="text-sm text-gray-600 mt-2">
+                    Status: <span className={reg.status === 'checked-in' ? 'text-green-600 font-semibold' : 'text-gray-600'}>{reg.status}</span>
+                  </p>
+                </div>
+                <span className={`px-3 py-1 rounded-full text-xs font-bold ${reg.status === 'checked-in' ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700'}`}>
+                  {reg.status === 'checked-in' ? 'Checked In' : 'Registered'}
+                </span>
+              </div>
+
+              {reg.status === 'registered' && (
+                <div className="space-y-3 pt-4 border-t border-gray-100">
+                  <div className="bg-white border-2 border-dashed border-indigo-100 rounded-2xl p-4 inline-block">
+                    <QRCodeSVG value={reg.qrCode} size={150} />
+                  </div>
+                  <div className="flex gap-2 mt-4">
+                    <button
+                      onClick={() => window.print()}
+                      className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
+                    >
+                      <Download className="w-4 h-4" /> Download QR
+                    </button>
+                    <button
+                      onClick={() => handleDeregister(reg.id, reg.eventId)}
+                      className="flex-1 px-4 py-2 border border-red-200 text-red-600 rounded-lg text-sm font-semibold hover:bg-red-50"
+                    >
+                      Deregister
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
@@ -735,6 +1161,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/register" element={<RegistrationForm />} />
+          <Route path="/attendee-login" element={<AttendeeLogin />} />
+          <Route path="/attendee-portal" element={<AttendeePortal />} />
           <Route path="/dashboard" element={user ? <Dashboard user={user} /> : <LandingPage />} />
           <Route path="/event/:id" element={user ? <EventDetails /> : <LandingPage />} />
         </Routes>

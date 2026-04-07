@@ -2,9 +2,15 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Initialize Firebase Admin
+const adminApp = initializeApp();
+const adminDb = getFirestore(adminApp);
 
 async function startServer() {
   const app = express();
@@ -21,6 +27,41 @@ async function startServer() {
       res.json({ success: true, message: "PIN verified successfully" });
     } else {
       res.status(400).json({ success: false, message: "Invalid PIN" });
+    }
+  });
+
+  // Attendee login PIN verification
+  app.post("/api/verify-attendee-pin", async (req, res) => {
+    try {
+      const { attendeeId, pin } = req.body;
+      if (!attendeeId || !pin) {
+        return res.status(400).json({ success: false, message: "Missing attendeeId or pin" });
+      }
+
+      const attendeeDoc = await adminDb.collection("attendees").doc(attendeeId).get();
+      if (!attendeeDoc.exists) {
+        return res.status(404).json({ success: false, message: "Attendee not found" });
+      }
+
+      const attendeeData = attendeeDoc.data();
+      const storedPin = attendeeData?.loginPin;
+      const pinExpiry = attendeeData?.pinExpiry;
+
+      // Check if PIN matches and hasn't expired
+      if (storedPin !== pin || !pinExpiry || pinExpiry < Date.now()) {
+        return res.status(400).json({ success: false, message: "Invalid or expired PIN" });
+      }
+
+      // Clear the PIN after successful verification
+      await adminDb.collection("attendees").doc(attendeeId).update({
+        loginPin: null,
+        pinExpiry: null
+      });
+
+      res.json({ success: true, message: "PIN verified successfully" });
+    } catch (error) {
+      console.error("PIN verification error:", error);
+      res.status(500).json({ success: false, message: "Server error" });
     }
   });
 
